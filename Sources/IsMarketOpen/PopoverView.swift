@@ -17,11 +17,20 @@ struct PopoverView: View {
             Divider()
                 .padding(.top, 11)
                 .padding(.bottom, 8)
-            Button("Quit IsMarketOpen") { NSApplication.shared.terminate(nil) }
-                .buttonStyle(.plain)
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            HStack {
+                Picker("", selection: $model.regularOnly) {
+                    Text("All sessions").tag(false)
+                    Text("Regular only").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 200)
+                Spacer()
+                Button("Quit IsMarketOpen") { NSApplication.shared.terminate(nil) }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+            }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 16)

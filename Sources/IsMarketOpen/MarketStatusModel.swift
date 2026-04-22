@@ -73,6 +73,12 @@ struct MarketInfo {
 
 class MarketStatusModel: ObservableObject {
     @Published var info: MarketInfo
+    @Published var regularOnly: Bool {
+        didSet {
+            UserDefaults.standard.set(regularOnly, forKey: "regularOnly")
+            info = Self.compute(regularOnly: regularOnly)
+        }
+    }
 
     static let etTZ    = TimeZone(identifier: "America/New_York")!
     static let ptTZ    = TimeZone(identifier: "America/Los_Angeles")!
@@ -81,17 +87,20 @@ class MarketStatusModel: ObservableObject {
     private var timer: Timer?
 
     init() {
-        info = Self.compute()
+        let savedRegularOnly = UserDefaults.standard.bool(forKey: "regularOnly")
+        regularOnly = savedRegularOnly
+        info = Self.compute(regularOnly: savedRegularOnly)
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            DispatchQueue.main.async { self?.info = Self.compute() }
+            guard let self = self else { return }
+            DispatchQueue.main.async { self.info = Self.compute(regularOnly: self.regularOnly) }
         }
     }
 
     deinit { timer?.invalidate() }
 
-    func refresh() { info = Self.compute() }
+    func refresh() { info = Self.compute(regularOnly: regularOnly) }
 
-    static func compute() -> MarketInfo {
+    static func compute(regularOnly: Bool = false) -> MarketInfo {
         let now = Date()
         let localTZ = TimeZone.current
 
@@ -115,7 +124,7 @@ class MarketStatusModel: ObservableObject {
             let end   = etCal.date(from: ec)!
             let isActive = !isWeekend && now >= start && now < end
 
-            if isActive && overall == .closed {
+            if isActive && overall == .closed && (!regularOnly || s.id == 1) {
                 switch s.id {
                 case 0: overall = .preMarket
                 case 1: overall = .regular
@@ -140,7 +149,7 @@ class MarketStatusModel: ObservableObject {
             ))
         }
 
-        let nextSession = findNextSession(after: now, etCal: etCal, localTZ: localTZ)
+        let nextSession = findNextSession(after: now, etCal: etCal, localTZ: localTZ, regularOnly: regularOnly)
 
         let countdownText: String
         if let end = activeSessionEnd {
@@ -158,13 +167,14 @@ class MarketStatusModel: ObservableObject {
     }
 
     // Walk forward in ET days until we find a session starting after `now`.
-    private static func findNextSession(after now: Date, etCal: Calendar, localTZ: TimeZone) -> NextSession? {
+    private static func findNextSession(after now: Date, etCal: Calendar, localTZ: TimeZone, regularOnly: Bool) -> NextSession? {
+        let sessionsToSearch = regularOnly ? kSessions.filter { $0.id == 1 } : kSessions
         var searchDate = now
         for _ in 0..<10 {
             let weekday = etCal.component(.weekday, from: searchDate)
             if weekday != 1 && weekday != 7 {
                 let dayComps = etCal.dateComponents([.year, .month, .day], from: searchDate)
-                for s in kSessions {
+                for s in sessionsToSearch {
                     var sc = dayComps; sc.hour = s.startHour; sc.minute = s.startMinute; sc.second = 0
                     let start = etCal.date(from: sc)!
                     if start > now {
