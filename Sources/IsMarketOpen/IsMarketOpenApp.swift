@@ -9,13 +9,9 @@ struct IsMarketOpenApp: App {
             PopoverView()
                 .environmentObject(model)
         } label: {
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(model.info.overall.color)
-                    .frame(width: 7, height: 7)
-                Text(model.info.countdownText)
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            }
+            Text(model.info.countdownText)
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(model.info.overall.color)
         }
         .menuBarExtraStyle(.window)
     }

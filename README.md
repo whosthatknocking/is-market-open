@@ -40,3 +40,22 @@ make clean   # remove build artifacts
 ```
 
 On first launch macOS may show an unidentified developer warning — right-click the `.app` and choose **Open** to bypass it.
+
+## Install
+
+To install permanently and have the app start on login:
+
+**1. Copy to Applications**
+```sh
+make bundle
+cp -r IsMarketOpen.app /Applications/
+```
+
+**2. Add to Login Items**
+
+Open **System Settings → General → Login Items**, click **+**, and select `/Applications/IsMarketOpen.app`.
+
+The app will now start automatically on every login. To launch it immediately:
+```sh
+open /Applications/IsMarketOpen.app
+```
