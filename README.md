@@ -2,7 +2,7 @@
 
 A lightweight macOS menu bar app that shows U.S. stock market status at a glance.
 
-![status bar showing "opens in 3h 45m"](https://placeholder)
+![is-market-open popover showing NYSE & Nasdaq closed with next session info](docs/screenshot.png)
 
 ## What it does
 
