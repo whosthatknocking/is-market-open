@@ -1,49 +1,32 @@
+import AppKit
 import Foundation
 import SwiftUI
 
-// MARK: - Session definitions (all times in U.S. Eastern)
-
-struct SessionDefinition {
-    let id: Int
-    let name: String
-    let startHour: Int
-    let startMinute: Int
-    let endHour: Int
-    let endMinute: Int
-}
-
-let kSessions: [SessionDefinition] = [
-    SessionDefinition(id: 0, name: "Pre-Market",  startHour: 4,  startMinute: 0,  endHour: 9,  endMinute: 30),
-    SessionDefinition(id: 1, name: "Regular",     startHour: 9,  startMinute: 30, endHour: 16, endMinute: 0),
-    SessionDefinition(id: 2, name: "After-Hours", startHour: 16, startMinute: 0,  endHour: 20, endMinute: 0),
-]
-
-// MARK: - Status types
-
-enum OverallStatus {
-    case preMarket, regular, afterHours, closed
+enum TradingStatus: Equatable {
+    case open(SessionKind), closed, unavailable
 
     var color: Color {
         switch self {
-        case .regular:                return .green
-        case .preMarket, .afterHours: return .yellow
-        case .closed:                 return .red
+        case .open(.regular): return .green
+        case .open: return .yellow
+        case .closed: return .red
+        case .unavailable: return .secondary
         }
     }
 
-    var headline: String {
+    func label(regularOnly: Bool) -> String {
         switch self {
-        case .regular:    return "NYSE & Nasdaq are open."
-        case .preMarket:  return "NYSE & Nasdaq pre-market is active."
-        case .afterHours: return "NYSE & Nasdaq after-hours is active."
-        case .closed:     return "NYSE & Nasdaq are closed."
+        case .open(.regular): return "Regular trading open"
+        case .open(let kind): return "\(kind.rawValue) open"
+        case .closed: return regularOnly ? "Regular trading closed" : "Closed"
+        case .unavailable: return "Schedule unavailable"
         }
     }
 }
 
 struct SessionInfo: Identifiable {
-    let id: Int
-    let name: String
+    let id: Date
+    let kind: SessionKind
     let isActive: Bool
     let etRange: String
     let ptRange: String
@@ -51,178 +34,247 @@ struct SessionInfo: Identifiable {
 }
 
 struct NextSession {
-    let name: String
+    let kind: SessionKind
     let startsAt: Date
-    let etTime: String
     let localTime: String
-    // "" = today, "tomorrow", or weekday name e.g. "Monday"
     let dayLabel: String
 }
 
-struct MarketInfo {
-    let overall: OverallStatus
+struct ExchangeInfo: Identifiable {
+    let exchange: Exchange
+    let status: TradingStatus
     let sessions: [SessionInfo]
-    let now: Date
-    let localTimezone: TimeZone
-    // Status bar label: "2h 15m" / "47m" when open; "opens in 3h 45m" when closed
-    let countdownText: String
     let nextSession: NextSession?
+
+    var id: Exchange { exchange }
 }
 
-// MARK: - Model
+struct MarketInfo {
+    let overall: TradingStatus
+    let exchanges: [ExchangeInfo]
+    let now: Date
+    let localTimezone: TimeZone
+    let showLocal: Bool
+    let countdownText: String
+    let accessibilityLabel: String
+    let activeRegularOpening: Date?
+    let nextSessionChange: Date?
+
+    var easternScheduleDate: String {
+        let formatter = DateFormatter()
+        formatter.locale = MarketStatusModel.posix
+        formatter.timeZone = MarketStatusModel.etTZ
+        formatter.dateFormat = "EEEE, MMMM d"
+        return formatter.string(from: now)
+    }
+}
 
 class MarketStatusModel: ObservableObject {
     @Published var info: MarketInfo
     @Published var regularOnly: Bool {
         didSet {
             UserDefaults.standard.set(regularOnly, forKey: "regularOnly")
-            info = Self.compute(regularOnly: regularOnly)
+            refresh()
         }
     }
 
-    static let etTZ    = TimeZone(identifier: "America/New_York")!
-    static let ptTZ    = TimeZone(identifier: "America/Los_Angeles")!
-    static let posix   = Locale(identifier: "en_US_POSIX")
+    static let etTZ = ExchangeCalendar.eastern.timeZone
+    static let ptTZ = TimeZone(identifier: "America/Los_Angeles")!
+    static let posix = Locale(identifier: "en_US_POSIX")
+
+    private static let refreshInterval: TimeInterval = 30
+    private static let openingAlertWindow: TimeInterval = 30
 
     private var timer: Timer?
+    private var lastAnnouncedOpening: Date?
 
     init() {
         let savedRegularOnly = UserDefaults.standard.bool(forKey: "regularOnly")
         regularOnly = savedRegularOnly
         info = Self.compute(regularOnly: savedRegularOnly)
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
-            DispatchQueue.main.async { self.info = Self.compute(regularOnly: self.regularOnly) }
-        }
+        scheduleRefresh()
     }
 
     deinit { timer?.invalidate() }
 
-    func refresh() { info = Self.compute(regularOnly: regularOnly) }
+    func refresh() {
+        let snapshot = Self.compute(regularOnly: regularOnly)
+        let opening = Self.openingToAnnounce(in: snapshot, since: info.now, lastAnnounced: lastAnnouncedOpening)
+        if let opening { lastAnnouncedOpening = opening }
 
-    static func compute(regularOnly: Bool = false) -> MarketInfo {
-        let now = Date()
-        let localTZ = TimeZone.current
+        info = snapshot
+        scheduleRefresh()
 
-        var etCal = Calendar(identifier: .gregorian)
-        etCal.timeZone = etTZ
+        if opening != nil, NSSound(named: NSSound.Name("Tink"))?.play() != true {
+            NSSound.beep()
+        }
+    }
 
-        let weekday = etCal.component(.weekday, from: now)
-        let isWeekend = (weekday == 1 || weekday == 7)
+    private func scheduleRefresh() {
+        timer?.invalidate()
+        let timer = Timer(fire: Self.nextRefreshDate(for: info), interval: 0, repeats: false) { [weak self] _ in
+            self?.refresh()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
 
-        var sessions: [SessionInfo] = []
-        var overall: OverallStatus = .closed
-        var activeSessionEnd: Date? = nil
+    static func nextRefreshDate(for snapshot: MarketInfo) -> Date {
+        let periodicRefresh = snapshot.now.addingTimeInterval(refreshInterval)
+        return min(snapshot.nextSessionChange ?? periodicRefresh, periodicRefresh)
+    }
 
-        let dayComps = etCal.dateComponents([.year, .month, .day], from: now)
+    static func openingToAnnounce(in snapshot: MarketInfo, since previous: Date, lastAnnounced: Date?) -> Date? {
+        guard let opening = snapshot.activeRegularOpening,
+              previous < opening,
+              snapshot.now.timeIntervalSince(opening) < openingAlertWindow else { return nil }
+        if let lastAnnounced, opening <= lastAnnounced { return nil }
+        return opening
+    }
 
-        for s in kSessions {
-            var sc = dayComps; sc.hour = s.startHour; sc.minute = s.startMinute; sc.second = 0
-            var ec = dayComps; ec.hour = s.endHour;   ec.minute = s.endMinute;   ec.second = 0
+    static func compute(
+        regularOnly: Bool = false,
+        now: Date = Date(),
+        localTZ: TimeZone = .current
+    ) -> MarketInfo {
+        let schedules = Exchange.allCases.map { exchange in
+            let schedule = ExchangeCalendar.sessions(for: exchange, on: now)
+            let visible = (schedule ?? []).filter { !regularOnly || $0.kind == .regular }
+            let active = visible.first { $0.isActive(at: now) }
+            let next = findNextSession(for: exchange, after: now, regularOnly: regularOnly)
+            let status = active.map { TradingStatus.open($0.kind) } ?? (schedule == nil ? .unavailable : .closed)
+            return (exchange: exchange, status: status, visible: visible, active: active, next: next)
+        }
 
-            let start = etCal.date(from: sc)!
-            let end   = etCal.date(from: ec)!
-            let isActive = !isWeekend && now >= start && now < end
+        let dates = [now] + schedules.flatMap { $0.visible }.flatMap { [$0.start, $0.end] }
+        let showLocal = ![etTZ, ptTZ].contains { zone in
+            dates.allSatisfy { zone.secondsFromGMT(for: $0) == localTZ.secondsFromGMT(for: $0) }
+        }
 
-            if isActive && overall == .closed && (!regularOnly || s.id == 1) {
-                switch s.id {
-                case 0: overall = .preMarket
-                case 1: overall = .regular
-                case 2: overall = .afterHours
-                default: break
-                }
-                activeSessionEnd = end
+        let exchanges = schedules.map { schedule in
+            let sessions = schedule.visible.map { session in
+                SessionInfo(
+                    id: session.start, kind: session.kind, isActive: session.isActive(at: now),
+                    etRange: formatRange(session, relativeTo: now, in: etTZ),
+                    ptRange: formatRange(session, relativeTo: now, in: ptTZ),
+                    localRange: showLocal ? formatRange(session, relativeTo: now, in: localTZ) : nil
+                )
             }
-
-            let etOff    = etTZ.secondsFromGMT(for: now)
-            let ptOff    = ptTZ.secondsFromGMT(for: now)
-            let localOff = localTZ.secondsFromGMT(for: now)
-            let localRange: String? = (localOff == etOff || localOff == ptOff)
-                ? nil
-                : formatRange(start: start, end: end, in: localTZ)
-
-            sessions.append(SessionInfo(
-                id: s.id, name: s.name, isActive: isActive,
-                etRange: formatRange(start: start, end: end, in: etTZ),
-                ptRange: formatRange(start: start, end: end, in: ptTZ),
-                localRange: localRange
-            ))
+            let next = schedule.next.map { session in
+                NextSession(
+                    kind: session.kind, startsAt: session.start,
+                    localTime: formatTime(session.start, in: localTZ),
+                    dayLabel: localDayLabel(for: session.start, relativeTo: now, in: localTZ)
+                )
+            }
+            return ExchangeInfo(exchange: schedule.exchange, status: schedule.status, sessions: sessions, nextSession: next)
         }
 
-        let nextSession = findNextSession(after: now, etCal: etCal, localTZ: localTZ, regularOnly: regularOnly)
-
+        let activeSessions = schedules.compactMap { $0.active }
+        let regularSessions = activeSessions.filter { $0.kind == .regular }
+        let active = regularSessions.min { $0.end < $1.end }
+            ?? activeSessions.min { $0.end < $1.end }
+        let next = schedules.compactMap { $0.next }.min { $0.start < $1.start }
+        let nextSessionChange = (activeSessions.map(\.end) + schedules.compactMap { $0.next?.start }).min()
+        let coveredExchanges = exchanges.filter { $0.status != .unavailable }
+        let onlyExchange = coveredExchanges.count == 1 ? coveredExchanges.first?.exchange.rawValue : nil
+        let exchangePrefix = onlyExchange.map { "\($0) " } ?? ""
+        let overall: TradingStatus
         let countdownText: String
-        if let end = activeSessionEnd {
-            countdownText = formatCountdown(seconds: max(0, Int(end.timeIntervalSince(now))))
-        } else if let next = nextSession {
-            countdownText = "Opens in \(formatCountdown(seconds: max(0, Int(next.startsAt.timeIntervalSince(now)))))"
+        let accessibilityLabel: String
+
+        if let active {
+            overall = .open(active.kind)
+            let duration = formatCountdown(seconds: Int(active.end.timeIntervalSince(now)))
+            countdownText = exchangePrefix + duration
+            accessibilityLabel = "\(exchangePrefix)\(active.kind.rawValue) closes in \(duration)"
+        } else if let next {
+            overall = .closed
+            let duration = formatCountdown(seconds: Int(next.start.timeIntervalSince(now)))
+            countdownText = onlyExchange.map { "\($0) opens in \(duration)" } ?? "Opens in \(duration)"
+            accessibilityLabel = "\(exchangePrefix)\(next.kind.rawValue) opens in \(duration)"
+        } else if coveredExchanges.isEmpty {
+            overall = .unavailable
+            countdownText = "Schedule unavailable"
+            accessibilityLabel = countdownText
         } else {
-            countdownText = "CLOSED"
+            overall = .closed
+            countdownText = onlyExchange.map { "\($0) closed" } ?? "CLOSED"
+            let status = overall.label(regularOnly: regularOnly)
+            accessibilityLabel = onlyExchange.map { "\($0) \(status.lowercased())" } ?? status
         }
+
+        let coverageNotes = onlyExchange == nil ? [] : exchanges.filter { $0.status == .unavailable }
+            .map { "\($0.exchange.rawValue) schedule unavailable" }
 
         return MarketInfo(
-            overall: overall, sessions: sessions, now: now,
-            localTimezone: localTZ, countdownText: countdownText, nextSession: nextSession
+            overall: overall, exchanges: exchanges, now: now, localTimezone: localTZ,
+            showLocal: showLocal, countdownText: countdownText,
+            accessibilityLabel: ([accessibilityLabel] + coverageNotes).joined(separator: ". "),
+            activeRegularOpening: regularSessions.map(\.start).max(), nextSessionChange: nextSessionChange
         )
     }
 
-    // Walk forward in ET days until we find a session starting after `now`.
-    private static func findNextSession(after now: Date, etCal: Calendar, localTZ: TimeZone, regularOnly: Bool) -> NextSession? {
-        let sessionsToSearch = regularOnly ? kSessions.filter { $0.id == 1 } : kSessions
-        var searchDate = now
-        for _ in 0..<10 {
-            let weekday = etCal.component(.weekday, from: searchDate)
-            if weekday != 1 && weekday != 7 {
-                let dayComps = etCal.dateComponents([.year, .month, .day], from: searchDate)
-                for s in sessionsToSearch {
-                    var sc = dayComps; sc.hour = s.startHour; sc.minute = s.startMinute; sc.second = 0
-                    let start = etCal.date(from: sc)!
-                    if start > now {
-                        let dayLabel: String
-                        if etCal.isDateInToday(start) {
-                            dayLabel = ""
-                        } else if etCal.isDateInTomorrow(start) {
-                            dayLabel = "tomorrow"
-                        } else {
-                            let fmt = DateFormatter()
-                            fmt.locale = posix
-                            fmt.timeZone = etTZ
-                            fmt.dateFormat = "EEEE"
-                            dayLabel = fmt.string(from: start)
-                        }
-                        return NextSession(
-                            name: s.name, startsAt: start,
-                            etTime: formatTime(date: start, in: etTZ),
-                            localTime: formatTime(date: start, in: localTZ),
-                            dayLabel: dayLabel
-                        )
-                    }
-                }
+    private static func findNextSession(
+        for exchange: Exchange, after now: Date, regularOnly: Bool
+    ) -> ExchangeCalendar.Session? {
+        let calendar = ExchangeCalendar.eastern
+        var day = calendar.startOfDay(for: now)
+        while let sessions = ExchangeCalendar.sessions(for: exchange, on: day) {
+            if let next = sessions.first(where: { $0.start > now && (!regularOnly || $0.kind == .regular) }) {
+                return next
             }
-            guard let next = etCal.date(byAdding: .day, value: 1, to: searchDate) else { break }
-            let dc = etCal.dateComponents([.year, .month, .day], from: next)
-            searchDate = etCal.date(from: dc)!
+            guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            day = tomorrow
         }
         return nil
     }
 
-    static func formatCountdown(seconds: Int) -> String {
+    private static func localDayLabel(for start: Date, relativeTo now: Date, in timeZone: TimeZone) -> String {
+        var calendar = ExchangeCalendar.eastern
+        calendar.timeZone = timeZone
+        if calendar.isDate(start, inSameDayAs: now) { return "" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           calendar.isDate(start, inSameDayAs: tomorrow) {
+            return "tomorrow"
+        }
+
+        let formatter = DateFormatter()
+        formatter.locale = posix
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "EEEE"
+        return formatter.string(from: start)
+    }
+
+    private static func formatCountdown(seconds: Int) -> String {
         if seconds < 60 { return "< 1m" }
-        let mins = seconds / 60
-        let h = mins / 60, m = mins % 60
-        if h > 0 { return m > 0 ? "\(h)h \(m)m" : "\(h)h" }
-        return "\(mins)m"
+        let minutes = seconds / 60
+        let hours = minutes / 60
+        let remainingMinutes = minutes % 60
+        if hours > 0 { return remainingMinutes > 0 ? "\(hours)h \(remainingMinutes)m" : "\(hours)h" }
+        return "\(minutes)m"
     }
 
-    static func formatRange(start: Date, end: Date, in tz: TimeZone) -> String {
-        let fmt = DateFormatter()
-        fmt.locale = posix; fmt.timeZone = tz; fmt.dateFormat = "h:mm a"
-        return "\(fmt.string(from: start)) – \(fmt.string(from: end))"
+    private static func formatRange(
+        _ session: ExchangeCalendar.Session, relativeTo now: Date, in timeZone: TimeZone
+    ) -> String {
+        var calendar = ExchangeCalendar.eastern
+        calendar.timeZone = timeZone
+        let formatter = DateFormatter()
+        formatter.locale = posix
+        formatter.timeZone = timeZone
+        formatter.dateFormat = calendar.isDate(session.start, inSameDayAs: now) ? "h:mm a" : "EEE h:mm a"
+        let start = formatter.string(from: session.start)
+        formatter.dateFormat = calendar.isDate(session.end, inSameDayAs: now) ? "h:mm a" : "EEE h:mm a"
+        let end = formatter.string(from: session.end)
+        return "\(start) – \(end)"
     }
 
-    static func formatTime(date: Date, in tz: TimeZone) -> String {
-        let fmt = DateFormatter()
-        fmt.locale = posix; fmt.timeZone = tz; fmt.dateFormat = "h:mm a zzz"
-        return fmt.string(from: date)
+    private static func formatTime(_ date: Date, in timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = posix
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "h:mm a zzz"
+        return formatter.string(from: date)
     }
 }

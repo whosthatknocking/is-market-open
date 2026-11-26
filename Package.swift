@@ -8,6 +8,10 @@ let package = Package(
         .executableTarget(
             name: "IsMarketOpen",
             path: "Sources/IsMarketOpen"
+        ),
+        .testTarget(
+            name: "IsMarketOpenTests",
+            dependencies: ["IsMarketOpen"]
         )
     ]
 )
