@@ -35,7 +35,7 @@ The offline calendars cover **NYSE 2025–2028** and **Nasdaq 2025–2027**. Eac
 make run
 ```
 
-This builds a release binary, assembles and ad-hoc signs IsMarketOpen.app, and launches it in the menu bar.
+This builds a release binary, assembles and ad-hoc signs IsMarketOpen.app, and starts a new menu bar instance from this checkout. Repeating the command restarts that checkout's instance.
 
 ```sh
 swift test   # run the calendar and countdown regression tests

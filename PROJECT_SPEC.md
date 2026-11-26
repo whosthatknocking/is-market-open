@@ -53,6 +53,8 @@ Tests/IsMarketOpenTests/      Fixed-time regression tests
 
 Use the developer tools from a full Xcode installation for swift test.
 
+The run target matches the executable's full path when replacing a running checkout instance.
+
 ```sh
 make run       # build, assemble, sign, and launch
 make bundle    # build, assemble, and sign

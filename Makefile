@@ -17,9 +17,14 @@ bundle: build
 	@echo "✓ $(APP_BUNDLE) assembled"
 
 run: bundle
-	@pkill -x $(APP_NAME) 2>/dev/null || true
+	@executable="$$(pwd -P)/$(APP_BUNDLE)/Contents/MacOS/$(APP_NAME)"; \
+	pgrep -u "$$(id -u)" -x "$(APP_NAME)" | while IFS= read -r pid; do \
+		if [ "$$(ps -ww -p "$$pid" -o comm=)" = "$$executable" ]; then \
+			kill "$$pid" 2>/dev/null || true; \
+		fi; \
+	done
 	@sleep 0.3
-	open $(APP_BUNDLE)
+	open -n "$(APP_BUNDLE)"
 
 clean:
 	rm -rf .build $(APP_BUNDLE)
