@@ -56,6 +56,7 @@ struct MarketInfo {
     let localTimezone: TimeZone
     let showLocal: Bool
     let countdownText: String
+    let countdownDetail: String
     let accessibilityLabel: String
     let activeRegularOpening: Date?
     let nextSessionChange: Date?
@@ -70,6 +71,11 @@ struct MarketInfo {
 }
 
 class MarketStatusModel: ObservableObject {
+    private struct VenueSession {
+        let exchange: Exchange
+        let session: ExchangeCalendar.Session
+    }
+
     @Published var info: MarketInfo
     @Published var regularOnly: Bool {
         didSet {
@@ -170,49 +176,67 @@ class MarketStatusModel: ObservableObject {
             return ExchangeInfo(exchange: schedule.exchange, status: schedule.status, sessions: sessions, nextSession: next)
         }
 
-        let activeSessions = schedules.compactMap { $0.active }
-        let regularSessions = activeSessions.filter { $0.kind == .regular }
-        let active = regularSessions.min { $0.end < $1.end }
-            ?? activeSessions.min { $0.end < $1.end }
-        let next = schedules.compactMap { $0.next }.min { $0.start < $1.start }
-        let nextSessionChange = (activeSessions.map(\.end) + schedules.compactMap { $0.next?.start }).min()
+        let activeSessions = schedules.compactMap { schedule in
+            schedule.active.map { VenueSession(exchange: schedule.exchange, session: $0) }
+        }
+        let nextSessions = schedules.compactMap { schedule in
+            schedule.next.map { VenueSession(exchange: schedule.exchange, session: $0) }
+        }
+        let regularSessions = activeSessions.filter { $0.session.kind == .regular }
+        let closeCandidates = regularSessions.isEmpty ? activeSessions : regularSessions
+        let active = closeCandidates.min { $0.session.end < $1.session.end }?.session
+        let next = nextSessions.min { $0.session.start < $1.session.start }?.session
+        let nextSessionChange = (activeSessions.map { $0.session.end } + nextSessions.map { $0.session.start }).min()
         let coveredExchanges = exchanges.filter { $0.status != .unavailable }
-        let onlyExchange = coveredExchanges.count == 1 ? coveredExchanges.first?.exchange.rawValue : nil
-        let exchangePrefix = onlyExchange.map { "\($0) " } ?? ""
         let overall: TradingStatus
         let countdownText: String
-        let accessibilityLabel: String
+        let countdownDetail: String
 
         if let active {
             overall = .open(active.kind)
             let duration = formatCountdown(seconds: Int(active.end.timeIntervalSince(now)))
-            countdownText = exchangePrefix + duration
-            accessibilityLabel = "\(exchangePrefix)\(active.kind.rawValue) closes in \(duration)"
+            let venues = closeCandidates.filter { $0.session.end == active.end && $0.session.kind == active.kind }
+                .map(\.exchange)
+            let names = venueNames(venues)
+            countdownText = names.isEmpty ? duration : "\(names) \(duration)"
+            countdownDetail = "\(active.kind.rawValue) closes in \(duration)\(venueSuffix(venues))"
         } else if let next {
             overall = .closed
             let duration = formatCountdown(seconds: Int(next.start.timeIntervalSince(now)))
-            countdownText = onlyExchange.map { "\($0) opens in \(duration)" } ?? "Opens in \(duration)"
-            accessibilityLabel = "\(exchangePrefix)\(next.kind.rawValue) opens in \(duration)"
+            let venues = nextSessions.filter { $0.session.start == next.start && $0.session.kind == next.kind }
+                .map(\.exchange)
+            let names = venueNames(venues)
+            countdownText = names.isEmpty ? "Opens in \(duration)" : "\(names) opens in \(duration)"
+            countdownDetail = "\(next.kind.rawValue) opens in \(duration)\(venueSuffix(venues))"
         } else if coveredExchanges.isEmpty {
             overall = .unavailable
             countdownText = "Schedule unavailable"
-            accessibilityLabel = countdownText
+            countdownDetail = countdownText
         } else {
             overall = .closed
-            countdownText = onlyExchange.map { "\($0) closed" } ?? "CLOSED"
-            let status = overall.label(regularOnly: regularOnly)
-            accessibilityLabel = onlyExchange.map { "\($0) \(status.lowercased())" } ?? status
+            let venues = coveredExchanges.map(\.exchange)
+            let names = venueNames(venues)
+            countdownText = names.isEmpty ? "CLOSED" : "\(names) closed"
+            countdownDetail = overall.label(regularOnly: regularOnly) + venueSuffix(venues)
         }
 
-        let coverageNotes = onlyExchange == nil ? [] : exchanges.filter { $0.status == .unavailable }
+        let coverageNotes = coveredExchanges.isEmpty ? [] : exchanges.filter { $0.status == .unavailable }
             .map { "\($0.exchange.rawValue) schedule unavailable" }
 
         return MarketInfo(
             overall: overall, exchanges: exchanges, now: now, localTimezone: localTZ,
-            showLocal: showLocal, countdownText: countdownText,
-            accessibilityLabel: ([accessibilityLabel] + coverageNotes).joined(separator: ". "),
-            activeRegularOpening: regularSessions.map(\.start).max(), nextSessionChange: nextSessionChange
+            showLocal: showLocal, countdownText: countdownText, countdownDetail: countdownDetail,
+            accessibilityLabel: ([countdownDetail] + coverageNotes).joined(separator: ". "),
+            activeRegularOpening: regularSessions.map { $0.session.start }.max(), nextSessionChange: nextSessionChange
         )
+    }
+
+    private static func venueNames(_ venues: [Exchange]) -> String {
+        venues.count == Exchange.allCases.count ? "" : venues.map(\.countdownName).joined(separator: " + ")
+    }
+
+    private static func venueSuffix(_ venues: [Exchange]) -> String {
+        venues.count == Exchange.allCases.count ? "" : " on " + venues.map(\.rawValue).joined(separator: ", ")
     }
 
     private static func findNextSession(

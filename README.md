@@ -1,13 +1,13 @@
 # is-market-open
 
-A lightweight macOS menu bar app that shows the scheduled status of NYSE and Nasdaq equity trading.
+A lightweight macOS menu bar app that shows scheduled equity trading on NYSE Tape A, Nasdaq, NYSE Arca, and Cboe EDGX.
 
 ## What it does
 
-- The menu bar counts down to the active session's close or the next scheduled opening. It names the exchange when only one calendar covers the date. Green indicates regular trading, yellow indicates extended trading, and red indicates a scheduled closure.
-- The popover shows the Eastern schedule date alongside your current local time. It lists each exchange's status, session times in Eastern, Pacific, and local time when different, and its next opening in local time.
+- The menu bar counts down to the next close among active regular sessions or, outside regular hours, active extended sessions. When all covered venues are closed it counts down to the next opening. It names the venues when the countdown applies to a subset. Green indicates regular trading, yellow indicates extended trading, and red indicates a scheduled closure.
+- The popover shows which session the countdown refers to, the Eastern schedule date, and your current local time. It lists each venue's status, session times in Eastern, Pacific, and local time when different, and its next opening in local time.
 - **Regular only** shows regular trading in the status, countdown, and session tables. The app remembers your selection.
-- A short macOS sound plays when regular trading opens while the app is running. A shared NYSE and Nasdaq opening plays once.
+- A short macOS sound plays when regular equity trading opens while the app is running. Simultaneous openings across venues play once.
 
 ## Exchange schedules
 
@@ -15,13 +15,14 @@ A lightweight macOS menu bar app that shows the scheduled status of NYSE and Nas
 |---|---|---|
 | NYSE Tape A core trading | 9:30 AM – 4:00 PM | 9:30 AM – 1:00 PM |
 | Nasdaq Overnight | 9:00 PM the previous evening – 3:55 AM | 9:00 PM the previous evening – 3:55 AM |
-| Nasdaq Pre-Market | 4:00 AM – 9:30 AM | 4:00 AM – 9:30 AM |
-| Nasdaq Regular | 9:30 AM – 4:00 PM | 9:30 AM – 1:00 PM |
-| Nasdaq After-Hours | 4:00 PM – 8:00 PM | 1:00 PM – 5:00 PM |
+| NYSE Arca and Cboe EDGX Overnight | 9:00 PM the previous evening – 4:00 AM | 9:00 PM the previous evening – 4:00 AM |
+| Nasdaq, NYSE Arca, and Cboe EDGX Pre-Market | 4:00 AM – 9:30 AM | 4:00 AM – 9:30 AM |
+| Nasdaq, NYSE Arca, and Cboe EDGX Regular | 9:30 AM – 4:00 PM | 9:30 AM – 1:00 PM |
+| Nasdaq, NYSE Arca, and Cboe EDGX After-Hours | 4:00 PM – 8:00 PM | 1:00 PM – 5:00 PM |
 
-Nasdaq overnight begins **Sunday, December 6, 2026 at 9:00 PM ET**. It opens Sunday through Thursday evenings when the next Eastern date is a Nasdaq trading day. An overnight session can start on a holiday evening if trading resumes the following day. Nasdaq closes between the overnight and pre-market sessions from 3:55 AM to 4:00 AM ET.
+Overnight trading at Nasdaq, NYSE Arca, and Cboe EDGX starts **Sunday, December 6, 2026 at 9:00 PM ET**. It opens Sunday through Thursday evenings when the next Eastern date is a trading day for that venue. The app still shows extended trading during Nasdaq's **3:55–4:00 AM ET** pause when Arca or EDGX is open.
 
-The offline calendars cover **NYSE 2025–2028** and **Nasdaq 2025–2027**. Each exchange shows **Schedule unavailable** outside its own calendar range. Calendar updates ship with the app.
+The offline calendars cover **NYSE Tape A and NYSE Arca 2025–2028**, **Nasdaq 2025–2027**, and **Cboe EDGX 2026–2027**. Each venue shows **Schedule unavailable** outside its own calendar range. Calendar updates ship with the app.
 
 ## Requirements
 

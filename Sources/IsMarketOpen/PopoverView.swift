@@ -8,16 +8,29 @@ struct PopoverView: View {
             Text(formattedNow)
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
+            HStack(spacing: 7) {
+                Text(equityStatus)
+                    .font(.system(size: 13, weight: .semibold))
+                if model.info.overall != .unavailable {
+                    Text(model.info.countdownDetail)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(model.info.accessibilityLabel)
             if model.info.exchanges.contains(where: { !$0.sessions.isEmpty }) {
                 Text("Eastern schedule for \(model.info.easternScheduleDate)")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
 
-            ForEach(model.info.exchanges) { exchange in
-                Divider()
-                exchangeSection(exchange)
+            ViewThatFits(in: .vertical) {
+                exchangeList.fixedSize(horizontal: false, vertical: true)
+                ScrollView { exchangeList }
+                    .frame(height: 420)
             }
+            .frame(maxHeight: 420)
 
             Divider()
             HStack {
@@ -37,6 +50,22 @@ struct PopoverView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 16)
+    }
+
+    private var equityStatus: String {
+        if case .open = model.info.overall {
+            return "Equities open"
+        }
+        return model.info.overall.label(regularOnly: model.regularOnly)
+    }
+
+    private var exchangeList: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(model.info.exchanges) { exchange in
+                Divider()
+                exchangeSection(exchange)
+            }
+        }
     }
 
     private func exchangeSection(_ exchange: ExchangeInfo) -> some View {

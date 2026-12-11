@@ -3,8 +3,18 @@ import Foundation
 enum Exchange: String, CaseIterable, Identifiable {
     case nyse = "NYSE"
     case nasdaq = "Nasdaq"
+    case nyseArca = "NYSE Arca"
+    case cboeEDGX = "Cboe EDGX"
 
     var id: Self { self }
+
+    var countdownName: String {
+        switch self {
+        case .nyseArca: return "Arca"
+        case .cboeEDGX: return "EDGX"
+        case .nyse, .nasdaq: return rawValue
+        }
+    }
 }
 
 enum SessionKind: String {
@@ -59,6 +69,7 @@ enum ExchangeCalendar {
     ]) { _, nyseSchedule in nyseSchedule }
 
     private static let nasdaqYears = sharedYears
+    private static let edgxYears = sharedYears.filter { $0.key >= 2026 }
 
     static let eastern: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
@@ -75,26 +86,29 @@ enum ExchangeCalendar {
     static func sessions(for exchange: Exchange, on date: Date) -> [Session]? {
         guard let day = tradingDay(for: exchange, on: date) else { return nil }
         var sessions: [Session] = []
+        let hasExtendedHours = exchange != .nyse
 
         if day != .closed {
             let earlyClose = day == .earlyClose
             let regularOpen = time(9, 30, on: date)
             let regularClose = time(earlyClose ? 13 : 16, on: date)
 
-            if exchange == .nasdaq {
-                if let overnight = overnight(endingOn: date) { sessions.append(overnight) }
+            if hasExtendedHours {
+                if let overnight = overnight(for: exchange, endingOn: date) { sessions.append(overnight) }
                 sessions.append(Session(kind: .preMarket, start: time(4, on: date), end: regularOpen))
             }
             sessions.append(Session(kind: .regular, start: regularOpen, end: regularClose))
-            if exchange == .nasdaq {
-                sessions.append(Session(kind: .afterHours, start: regularClose, end: time(earlyClose ? 17 : 20, on: date)))
+            if hasExtendedHours {
+                let shortArcaSession = exchange == .nyseArca && eastern.isDate(date, inSameDayAs: arcaLateClose2027)
+                let afterHoursEnd = time(earlyClose || shortArcaSession ? 17 : 20, on: date)
+                sessions.append(Session(kind: .afterHours, start: regularClose, end: afterHoursEnd))
             }
         }
 
-        if exchange == .nasdaq,
+        if hasExtendedHours,
            let tomorrow = eastern.date(byAdding: .day, value: 1, to: eastern.startOfDay(for: date)),
-           let nextDay = tradingDay(for: .nasdaq, on: tomorrow), nextDay != .closed,
-           let overnight = overnight(endingOn: tomorrow) {
+           let nextDay = tradingDay(for: exchange, on: tomorrow), nextDay != .closed,
+           let overnight = overnight(for: exchange, endingOn: tomorrow) {
             sessions.append(overnight)
         }
         return sessions
@@ -102,20 +116,30 @@ enum ExchangeCalendar {
 
     private static func tradingDay(for exchange: Exchange, on date: Date) -> TradingDay? {
         let day = eastern.dateComponents([.year, .month, .day, .weekday], from: date)
-        let years = exchange == .nyse ? nyseYears : nasdaqYears
+        let years: [Int: YearSchedule]
+        switch exchange {
+        case .nyse, .nyseArca: years = nyseYears
+        case .nasdaq: years = nasdaqYears
+        case .cboeEDGX: years = edgxYears
+        }
         guard let schedule = years[day.year!] else { return nil }
         let monthDay = String(format: "%02d-%02d", day.month!, day.day!)
         if day.weekday == 1 || day.weekday == 7 || schedule.holidays.contains(monthDay) { return .closed }
         return schedule.earlyCloses.contains(monthDay) ? .earlyClose : .standard
     }
 
-    // Nasdaq assigns the session to the trading day on which it ends. The
-    // previous evening can be a Sunday, an early-close day, or a holiday.
-    private static func overnight(endingOn tradeDate: Date) -> Session? {
+    // NYSE lists a 5 p.m. late cutoff before its observed 2027 Christmas closure.
+    private static let arcaLateClose2027 = eastern.date(from: DateComponents(
+        year: 2027, month: 12, day: 23
+    ))!
+
+    // The overnight session belongs to the trading day on which it ends.
+    private static func overnight(for exchange: Exchange, endingOn tradeDate: Date) -> Session? {
         let previousDay = eastern.date(byAdding: .day, value: -1, to: eastern.startOfDay(for: tradeDate))!
         let start = time(21, on: previousDay)
         guard start >= firstOvernightOpen else { return nil }
-        return Session(kind: .overnight, start: start, end: time(3, 55, on: tradeDate))
+        let end = exchange == .nasdaq ? time(3, 55, on: tradeDate) : time(4, on: tradeDate)
+        return Session(kind: .overnight, start: start, end: end)
     }
 
     private static func time(_ hour: Int, _ minute: Int = 0, on date: Date) -> Date {
