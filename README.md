@@ -34,9 +34,11 @@ Open the popover, select **Options**, and choose **AAPL**, **SPY**, **SPX (AM-se
 | SPY | 7:30–9:25 AM | 9:30 AM–4:15 PM | — |
 | SPX and SPXW | 8:15 PM the previous evening–9:25 AM | 9:30 AM–4:15 PM | 4:15–5:00 PM |
 
-Turn on **Apply expiration cutoff** and enter the contract's actual expiration date in Eastern time. On expiry, AAPL can trade through Curb and SPY through its regular close, both at 4:15 PM ET on standard days and 1:15 PM ET on early-close days. SPX ends at the prior C1 business day's close, ordinarily 5:00 PM ET. SPXW ends at 4:00 PM ET on expiration day, or 1:00 PM ET on an early-close day.
+Turn on **Apply expiration cutoff** and enter the expiration date printed on the contract in Eastern time. The offline rules check standard monthly SPX dates, AAPL weekly dates and their holiday shifts, and SPY and SPXW trading-day expirations. A date that passes these rules is eligible under the schedule. Individual series listings and strikes depend on the exchange.
 
-The bundled C1 calendar covers **2026–2027**, including early closes and shortened index Global sessions on some U.S. holidays. AAPL and SPY extended hours start October 19, 2026. The app uses the published schedule and your supplied expiration date. Contract listings, broker availability, and live halts are outside its scope.
+On standard days, SPY trades until 4:15 PM ET. AAPL trades until 4:00 PM ET before October 19, 2026 and until 4:15 PM ET after Curb launches on that date. Both end at 1:15 PM ET on the bundled early-close days. SPX usually ends at the prior C1 business day's close at 5:00 PM ET. SPXW ends at 4:00 PM ET on its final trading day, or 1:00 PM ET on an early-close day. The tab shows a **Holiday-adjusted cutoff** for the published June 19, 2026 and June 18, 2027 Juneteenth exceptions. Enter the shifted date if that is the date printed on the contract.
+
+The bundled C1 calendar covers **2026–2027**, including shortened index Global sessions on some U.S. holidays. AAPL and SPY extended hours start October 19, 2026. The Options tab refreshes at the selected product's session boundaries while visible. The chime follows regular equities.
 
 ## Requirements
 

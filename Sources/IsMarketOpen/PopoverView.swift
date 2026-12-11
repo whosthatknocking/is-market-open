@@ -28,7 +28,7 @@ struct PopoverView: View {
             case .equities:
                 equitiesView
             case .options:
-                OptionsView(selection: $selection.options, now: model.info.now, localTimezone: model.info.localTimezone)
+                OptionsView(selection: $selection.options, localTimezone: model.info.localTimezone)
             }
 
             Divider()

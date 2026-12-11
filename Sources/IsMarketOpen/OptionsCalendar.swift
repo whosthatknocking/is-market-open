@@ -39,7 +39,12 @@ enum OptionsCalendar {
     }
 
     enum Status: Equatable {
-        case open(SessionKind), closed, ended, unavailable, invalidExpiration
+        case open(SessionKind), closed, ended, unavailable, invalidExpiration, expirationOutsideCoverage
+    }
+
+    struct ExpirationCutoff {
+        let lastTrade: Date
+        let holidayAdjusted: Bool
     }
 
     struct Snapshot {
@@ -47,7 +52,15 @@ enum OptionsCalendar {
         let sessions: [Session]
         let active: Session?
         let next: Session?
-        let lastTrade: Date?
+        let cutoff: ExpirationCutoff?
+
+        var lastTrade: Date? { cutoff?.lastTrade }
+
+        func nextRefresh(after now: Date) -> Date {
+            let periodic = now.addingTimeInterval(30)
+            let tomorrow = OptionsCalendar.adjacentDay(to: now, offset: 1)
+            return [active?.end, next?.start, tomorrow, periodic].compactMap { $0 }.min() ?? periodic
+        }
     }
 
     private struct YearSchedule {
@@ -79,28 +92,44 @@ enum OptionsCalendar {
     private static let eastern = ExchangeCalendar.eastern
     private static let equityGlobalLaunch = eastern.date(from: DateComponents(year: 2026, month: 10, day: 19))!
     private static let equityEarlyCurbLaunch = eastern.date(from: DateComponents(year: 2026, month: 11, day: 16))!
+    private static let aaplMondayWednesdayLaunch = eastern.date(from: DateComponents(year: 2026, month: 2, day: 2))!
+
+    // OCC calendars identify retained Juneteenth expiration dates and separately
+    // publish the last trading dates for the corresponding AM-settled expirations.
+    private static let retainedHolidayAMLastTradingDays = [
+        eastern.date(from: DateComponents(year: 2026, month: 6, day: 19))!:
+            eastern.date(from: DateComponents(year: 2026, month: 6, day: 18))!,
+        eastern.date(from: DateComponents(year: 2027, month: 6, day: 18))!:
+            eastern.date(from: DateComponents(year: 2027, month: 6, day: 16))!,
+    ]
 
     static func snapshot(for product: OptionsProduct, at now: Date, expiration: Date? = nil) -> Snapshot {
         guard let sessions = sessions(for: product, on: now) else {
-            return Snapshot(status: .unavailable, sessions: [], active: nil, next: nil, lastTrade: nil)
+            return Snapshot(status: .unavailable, sessions: [], active: nil, next: nil, cutoff: nil)
         }
 
-        let lastTrade = expiration.flatMap { lastTradingTime(for: product, expiration: $0) }
-        if expiration != nil && lastTrade == nil {
-            return Snapshot(status: .invalidExpiration, sessions: [], active: nil, next: nil, lastTrade: nil)
+        var cutoff: ExpirationCutoff?
+        if let expiration {
+            guard day(on: expiration) != nil else {
+                return Snapshot(status: .expirationOutsideCoverage, sessions: [], active: nil, next: nil, cutoff: nil)
+            }
+            guard let resolved = expirationCutoff(for: product, expiration: eastern.startOfDay(for: expiration)) else {
+                return Snapshot(status: .invalidExpiration, sessions: [], active: nil, next: nil, cutoff: nil)
+            }
+            cutoff = resolved
         }
 
-        let visible = sessions.compactMap { applyingCutoff(lastTrade, to: $0) }
+        let visible = sessions.compactMap { applyingCutoff(cutoff?.lastTrade, to: $0) }
+        if let cutoff, now >= cutoff.lastTrade {
+            return Snapshot(status: .ended, sessions: visible, active: nil, next: nil, cutoff: cutoff)
+        }
+
         let active = visible.first { $0.isActive(at: now) }
-        if let lastTrade, now >= lastTrade {
-            return Snapshot(status: .ended, sessions: visible, active: nil, next: nil, lastTrade: lastTrade)
-        }
-
         return Snapshot(
             status: active.map { .open($0.kind) } ?? .closed,
             sessions: visible, active: active,
-            next: nextSession(for: product, after: now, before: lastTrade),
-            lastTrade: lastTrade
+            next: nextSession(for: product, after: now, before: cutoff?.lastTrade),
+            cutoff: cutoff
         )
     }
 
@@ -164,27 +193,79 @@ enum OptionsCalendar {
         return Session(kind: .global, start: ExchangeCalendar.time(20, 15, on: previous), end: end)
     }
 
-    private static func lastTradingTime(for product: OptionsProduct, expiration: Date) -> Date? {
-        guard let expiryDay = day(on: expiration), expiryDay.hasRegularTrading else { return nil }
+    private static func expirationCutoff(for product: OptionsProduct, expiration: Date) -> ExpirationCutoff? {
+        let lastTradingDay: Date
+        let holidayAdjusted: Bool
+        if let amLastTradingDay = retainedHolidayAMLastTradingDays[expiration] {
+            guard let priorDay = previousRegularDay(before: expiration) else { return nil }
+            lastTradingDay = product == .spx ? amLastTradingDay : priorDay
+            holidayAdjusted = true
+        } else {
+            guard isScheduledExpiration(expiration, for: product) else { return nil }
+            if product == .spx {
+                guard let priorDay = previousRegularDay(before: expiration) else { return nil }
+                lastTradingDay = priorDay
+            } else {
+                lastTradingDay = expiration
+            }
+            holidayAdjusted = false
+        }
 
+        let earlyClose = day(on: lastTradingDay) == .earlyClose
+        let lastTrade: Date
         switch product {
         case .aapl, .spy:
-            return sessions(for: product, on: expiration)?.last?.end
+            guard let close = sessions(for: product, on: lastTradingDay)?.last?.end else { return nil }
+            lastTrade = close
         case .spxw:
-            return ExchangeCalendar.time(expiryDay == .earlyClose ? 13 : 16, on: expiration)
+            lastTrade = ExchangeCalendar.time(earlyClose ? 13 : 16, on: lastTradingDay)
         case .spx:
-            var date = expiration
-            while let previous = adjacentDay(to: date, offset: -1), let previousDay = day(on: previous) {
-                if previousDay.hasRegularTrading {
-                    // AM-settled SPX currently ends at the prior business day's close.
-                    return previousDay == .earlyClose
-                        ? ExchangeCalendar.time(13, 15, on: previous)
-                        : ExchangeCalendar.time(17, on: previous)
-                }
-                date = previous
-            }
-            return nil
+            lastTrade = earlyClose
+                ? ExchangeCalendar.time(13, 15, on: lastTradingDay)
+                : ExchangeCalendar.time(17, on: lastTradingDay)
         }
+        return ExpirationCutoff(lastTrade: lastTrade, holidayAdjusted: holidayAdjusted)
+    }
+
+    private static func isScheduledExpiration(_ expiration: Date, for product: OptionsProduct) -> Bool {
+        guard day(on: expiration)?.hasRegularTrading == true else { return false }
+
+        switch product {
+        case .spy, .spxw:
+            return true
+        case .spx:
+            var components = eastern.dateComponents([.year, .month], from: expiration)
+            components.weekday = 6
+            components.weekdayOrdinal = 3
+            guard let thirdFriday = eastern.date(from: components) else { return false }
+            if day(on: thirdFriday)?.hasRegularTrading == true {
+                return expiration == thirdFriday
+            }
+            return expiration == previousRegularDay(before: thirdFriday)
+        case .aapl:
+            let weekday = eastern.component(.weekday, from: expiration)
+            if weekday == 6 || bordersHoliday(expiration, offset: 1, weekday: 6) { return true }
+            guard expiration >= aaplMondayWednesdayLaunch else { return false }
+            return weekday == 2 || weekday == 4
+                || bordersHoliday(expiration, offset: -1, weekday: 2)
+                || bordersHoliday(expiration, offset: 1, weekday: 4)
+        }
+    }
+
+    private static func bordersHoliday(_ date: Date, offset: Int, weekday: Int) -> Bool {
+        guard let neighbor = adjacentDay(to: date, offset: offset), let schedule = day(on: neighbor) else {
+            return false
+        }
+        return eastern.component(.weekday, from: neighbor) == weekday && !schedule.hasRegularTrading
+    }
+
+    private static func previousRegularDay(before date: Date) -> Date? {
+        var date = date
+        while let previous = adjacentDay(to: date, offset: -1), let schedule = day(on: previous) {
+            if schedule.hasRegularTrading { return previous }
+            date = previous
+        }
+        return nil
     }
 
     private static func applyingCutoff(_ cutoff: Date?, to session: Session) -> Session? {

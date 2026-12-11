@@ -1,5 +1,16 @@
 import SwiftUI
 
+struct OptionsTimeline: TimelineSchedule {
+    let product: OptionsProduct
+    let expiration: Date?
+
+    func entries(from startDate: Date, mode: Mode) -> AnySequence<Date> {
+        AnySequence(sequence(first: startDate) { date in
+            OptionsCalendar.snapshot(for: product, at: date, expiration: expiration).nextRefresh(after: date)
+        })
+    }
+}
+
 struct OptionsView: View {
     struct Selection {
         var product = OptionsProduct.aapl
@@ -8,14 +19,10 @@ struct OptionsView: View {
     }
 
     @Binding var selection: Selection
-    let now: Date
     let localTimezone: TimeZone
 
     var body: some View {
-        let schedule = OptionsCalendar.snapshot(
-            for: selection.product, at: now, expiration: selection.usesExpiration ? selection.expiration : nil
-        )
-
+        let expiration = selection.usesExpiration ? selection.expiration : nil
         VStack(alignment: .leading, spacing: 10) {
             Picker("Cboe C1 product", selection: $selection.product) {
                 ForEach(OptionsProduct.allCases) { product in
@@ -31,9 +38,20 @@ struct OptionsView: View {
                     .environment(\.timeZone, MarketStatusModel.etTZ)
             }
 
-            statusLine(for: schedule)
-            if let lastTrade = schedule.lastTrade {
-                Text("Last trading cutoff · \(formattedDate(lastTrade, in: MarketStatusModel.etTZ))")
+            TimelineView(OptionsTimeline(product: selection.product, expiration: expiration)) { context in
+                let now = max(context.date, Date())
+                let schedule = OptionsCalendar.snapshot(for: selection.product, at: now, expiration: expiration)
+                scheduleView(schedule, now: now)
+            }
+        }
+    }
+
+    private func scheduleView(_ schedule: OptionsCalendar.Snapshot, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            statusLine(for: schedule, now: now)
+            if let cutoff = schedule.cutoff {
+                let label = cutoff.holidayAdjusted ? "Holiday-adjusted cutoff" : "Scheduled last trade"
+                Text("\(label) · \(formattedDate(cutoff.lastTrade, in: MarketStatusModel.etTZ))")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
@@ -44,12 +62,12 @@ struct OptionsView: View {
             }
             if !schedule.sessions.isEmpty {
                 Divider()
-                sessionsGrid(schedule.sessions)
+                sessionsGrid(schedule.sessions, now: now)
             }
         }
     }
 
-    private func statusLine(for schedule: OptionsCalendar.Snapshot) -> some View {
+    private func statusLine(for schedule: OptionsCalendar.Snapshot, now: Date) -> some View {
         let label: String
         let color: Color
         switch schedule.status {
@@ -66,7 +84,10 @@ struct OptionsView: View {
             label = "Schedule unavailable"
             color = .secondary
         case .invalidExpiration:
-            label = "Expiration cutoff unavailable for this date"
+            label = selection.product == .spx ? "Choose a standard monthly SPX expiration" : "Invalid expiration date for \(selection.product.rawValue)"
+            color = .secondary
+        case .expirationOutsideCoverage:
+            label = "Expiration outside the bundled calendar"
             color = .secondary
         }
 
@@ -87,7 +108,7 @@ struct OptionsView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func sessionsGrid(_ sessions: [OptionsCalendar.Session]) -> some View {
+    private func sessionsGrid(_ sessions: [OptionsCalendar.Session], now: Date) -> some View {
         let showLocal = sessions.contains { session in
             [session.start, session.end].contains { instant in
                 localTimezone.secondsFromGMT(for: instant) != MarketStatusModel.etTZ.secondsFromGMT(for: instant)
@@ -106,9 +127,9 @@ struct OptionsView: View {
             ForEach(sessions) { session in
                 GridRow {
                     Text(session.kind.rawValue)
-                    Text(range(for: session, in: MarketStatusModel.etTZ)).monospacedDigit()
+                    Text(range(for: session, relativeTo: now, in: MarketStatusModel.etTZ)).monospacedDigit()
                     if showLocal {
-                        Text(range(for: session, in: localTimezone)).monospacedDigit()
+                        Text(range(for: session, relativeTo: now, in: localTimezone)).monospacedDigit()
                     }
                 }
                 .font(.system(size: 12, weight: session.isActive(at: now) ? .semibold : .regular))
@@ -116,7 +137,7 @@ struct OptionsView: View {
         }
     }
 
-    private func range(for session: OptionsCalendar.Session, in zone: TimeZone) -> String {
+    private func range(for session: OptionsCalendar.Session, relativeTo now: Date, in zone: TimeZone) -> String {
         MarketStatusModel.formatRange(from: session.start, to: session.end, relativeTo: now, in: zone)
     }
 
