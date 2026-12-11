@@ -161,9 +161,9 @@ class MarketStatusModel: ObservableObject {
             let sessions = schedule.visible.map { session in
                 SessionInfo(
                     id: session.start, kind: session.kind, isActive: session.isActive(at: now),
-                    etRange: formatRange(session, relativeTo: now, in: etTZ),
-                    ptRange: formatRange(session, relativeTo: now, in: ptTZ),
-                    localRange: showLocal ? formatRange(session, relativeTo: now, in: localTZ) : nil
+                    etRange: formatRange(from: session.start, to: session.end, relativeTo: now, in: etTZ),
+                    ptRange: formatRange(from: session.start, to: session.end, relativeTo: now, in: ptTZ),
+                    localRange: showLocal ? formatRange(from: session.start, to: session.end, relativeTo: now, in: localTZ) : nil
                 )
             }
             let next = schedule.next.map { session in
@@ -270,7 +270,7 @@ class MarketStatusModel: ObservableObject {
         return formatter.string(from: start)
     }
 
-    private static func formatCountdown(seconds: Int) -> String {
+    static func formatCountdown(seconds: Int) -> String {
         if seconds < 60 { return "< 1m" }
         let minutes = seconds / 60
         let hours = minutes / 60
@@ -279,18 +279,18 @@ class MarketStatusModel: ObservableObject {
         return "\(minutes)m"
     }
 
-    private static func formatRange(
-        _ session: ExchangeCalendar.Session, relativeTo now: Date, in timeZone: TimeZone
+    static func formatRange(
+        from startDate: Date, to endDate: Date, relativeTo now: Date, in timeZone: TimeZone
     ) -> String {
         var calendar = ExchangeCalendar.eastern
         calendar.timeZone = timeZone
         let formatter = DateFormatter()
         formatter.locale = posix
         formatter.timeZone = timeZone
-        formatter.dateFormat = calendar.isDate(session.start, inSameDayAs: now) ? "h:mm a" : "EEE h:mm a"
-        let start = formatter.string(from: session.start)
-        formatter.dateFormat = calendar.isDate(session.end, inSameDayAs: now) ? "h:mm a" : "EEE h:mm a"
-        let end = formatter.string(from: session.end)
+        formatter.dateFormat = calendar.isDate(startDate, inSameDayAs: now) ? "h:mm a" : "EEE h:mm a"
+        let start = formatter.string(from: startDate)
+        formatter.dateFormat = calendar.isDate(endDate, inSameDayAs: now) ? "h:mm a" : "EEE h:mm a"
+        let end = formatter.string(from: endDate)
         return "\(start) – \(end)"
     }
 

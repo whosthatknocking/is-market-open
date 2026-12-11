@@ -1,6 +1,6 @@
 # is-market-open — macOS Menu Bar App
 
-A SwiftUI menu bar app that shows scheduled equity trading on NYSE Tape A, the Nasdaq Stock Market, NYSE Arca, and Cboe EDGX. It bundles exchange calendars and computes status locally.
+A SwiftUI menu bar app that shows scheduled equity trading on NYSE Tape A, the Nasdaq Stock Market, NYSE Arca, and Cboe EDGX, plus selected options on Cboe C1. It bundles exchange calendars and computes status locally.
 
 ## Tech stack
 
@@ -29,14 +29,26 @@ All session boundaries and trade dates use the Gregorian calendar in America/New
 - Offline sources include NYSE Holidays & Trading Hours and the NYSE Arca extended-hours launch notice, Nasdaq's U.S. holiday schedules and Equity Trader Alerts 2026-69 and 2026-72, and Cboe U.S. Equities Hours & Holidays and notice C2026063004.
 - Update the applicable exchange's data in [ExchangeCalendar.swift](Sources/IsMarketOpen/ExchangeCalendar.swift) when an exchange publishes additional dates or changes its hours. Update the coverage documentation and regression tests with each change.
 
+## Cboe C1 options calendar
+
+- The bundled C1 calendar covers 2026–2027 and is maintained independently of the equity exchanges. Outside coverage the tab shows Schedule unavailable and the next-session lookup stops at the calendar boundary.
+- Standard sessions in Eastern time are AAPL Global 7:30–9:25 AM, Regular 9:30 AM–4:00 PM, and Curb 4:00–4:15 PM. SPY shares the Global window and trades Regular 9:30 AM–4:15 PM. AAPL and SPY extended sessions take effect October 19, 2026.
+- SPX and SPXW share the index class hours. Global spans 8:15 PM on the prior Eastern evening to 9:25 AM, Regular is 9:30 AM–4:15 PM, and Curb is 4:15–5:00 PM. Order acceptance and the 9:25–9:30 AM break are outside trading hours.
+- On early-close days AAPL Regular ends at 1:00 PM and its Curb runs 1:00–1:15 PM from November 16, 2026. SPY, SPX, and SPXW class Regular ends at 1:15 PM with no Curb. All times are Eastern.
+- For holidays with shortened index Global trading, the preceding evening's index session ends at 11:30 AM on the holiday. The next eligible index Global opening may be at 8:15 PM on that holiday. C1 omits the session leading into New Year's Day, Good Friday, and Christmas. AAPL and SPY are closed on full holidays.
+- An optional expiration date applies to the selected product in Eastern time. AAPL and SPY use the end of the product's final session on that date. AM-settled SPX uses the last C1 business day's close before expiration, skipping holidays and weekends. PM-settled SPXW uses 4:00 PM ET on expiration day or 1:00 PM ET on an early-close day. Clip sessions at the cutoff and remove all later openings. At and after the cutoff the tab shows Trading ended for this expiration.
+- If the supplied date is closed or the cutoff falls outside bundled coverage, show Expiration cutoff unavailable for this date. The calendar calculates scheduled trading hours from a user-supplied expiration date. The app has no contract listings, order-entry, broker data, or live market data.
+- Sources include Cboe U.S. Options Hours & Holidays, Cboe Options Exchange 24/5 FAQ, Cboe notice C2026091401 and the Equity Options Extended Trading Hours FAQ, and the Cboe SPX product specifications. Update [OptionsCalendar.swift](Sources/IsMarketOpen/OptionsCalendar.swift), these coverage notes, and the regression tests when Cboe publishes changed dates or rules.
+
 ## Menu bar and popover
 
 - The menu bar counts down to the earliest close among active regular sessions, or among active extended sessions when only extended trading is open. It shows a closure only when every covered venue is closed and then counts down to the earliest known eligible open. The countdown names the venues sharing the target session and boundary when they are a subset of the tracked venues. The spoken label lists venues with unavailable coverage. When all calendars are outside coverage, the app shows Schedule unavailable.
 - Green indicates regular trading, yellow indicates extended trading, red indicates a scheduled closure, and the secondary text color indicates unavailable coverage. The menu bar also provides a spoken session and countdown label.
 - The app schedules a refresh at the next session change or in 30 seconds, whichever comes first. Opening the popover or changing the session filter also refreshes the app.
-- The app plays the built-in macOS Tink sound once per regular opening time in either filter mode. Playback requires a refresh that crosses the opening within 30 seconds of the scheduled time. Starting the app during an active session is silent.
-- The popover shows the current local time, the countdown's target session, and the Eastern date used for the exchange tables. Each venue section shows its status, session table, and next opening. The venue list scrolls when it exceeds the popover's available height. An overnight session can appear on both Eastern dates it touches. Times outside the current date in a displayed timezone carry a weekday label. The next opening's date label and time both use the user's local timezone.
-- The persisted **Regular only** filter applies to exchange statuses, displayed rows, countdowns, and next openings. A venue outside its regular session displays Regular trading closed.
+- The app plays the built-in macOS Tink sound once per regular equity opening time in either filter mode, including while viewing Options. Playback requires a refresh that crosses the opening within 30 seconds of the scheduled time. Starting the app during an active session is silent.
+- The popover has Equities and Options tabs. The Equities tab shows the current local time, the countdown's target session, and the Eastern date used for the exchange tables. Each venue section shows its status, session table, and next opening. The venue list scrolls when it exceeds the popover's available height. An overnight session can appear on both Eastern dates it touches. Times outside the current date in a displayed timezone carry a weekday label. The next opening's date label and time both use the user's local timezone.
+- The Options tab shows the selected C1 product, session status, the current session's closing countdown, today's Eastern schedule in Eastern and local time, and the next opening in local time. The optional cutoff is displayed in Eastern time. The tab updates with the same clock as the Equities tab, and has no audio trigger. The menu bar continues to display the equity countdown.
+- The persisted **Regular only** filter applies to equity exchange statuses, displayed rows, countdowns, and next openings. A venue outside its regular session displays Regular trading closed.
 - The local column appears when its offsets differ from both Eastern and Pacific across the displayed times. Date formatting uses en_US_POSIX for 12-hour times.
 
 ## File layout
@@ -46,7 +58,9 @@ Sources/IsMarketOpen/
   ExchangeCalendar.swift      Offline schedules and session boundaries
   IsMarketOpenApp.swift       Menu bar entry point
   MarketStatusModel.swift     Status, countdown, and local date formatting
-  PopoverView.swift           Exchange status and session tables
+  OptionsCalendar.swift       Cboe C1 sessions, holidays, expiration cutoffs
+  OptionsView.swift           Product picker, expiration date, and options schedule
+  PopoverView.swift           Tab selection, equity status, and equity session tables
 Tests/IsMarketOpenTests/      Fixed-time regression tests
 .github/workflows/macos.yml   Build, XCTest, and signature verification
 ```

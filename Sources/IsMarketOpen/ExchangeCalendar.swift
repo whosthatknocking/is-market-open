@@ -142,7 +142,7 @@ enum ExchangeCalendar {
         return Session(kind: .overnight, start: start, end: end)
     }
 
-    private static func time(_ hour: Int, _ minute: Int = 0, on date: Date) -> Date {
+    static func time(_ hour: Int, _ minute: Int = 0, on date: Date) -> Date {
         eastern.date(bySettingHour: hour, minute: minute, second: 0, of: date)!
     }
 }

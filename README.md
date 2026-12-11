@@ -1,13 +1,13 @@
 # is-market-open
 
-A lightweight macOS menu bar app that shows scheduled equity trading on NYSE Tape A, Nasdaq, NYSE Arca, and Cboe EDGX.
+A lightweight macOS menu bar app that shows scheduled equity trading on NYSE Tape A, Nasdaq, NYSE Arca, and Cboe EDGX, plus selected options on Cboe C1.
 
 ## What it does
 
 - The menu bar counts down to the next close among active regular sessions or, outside regular hours, active extended sessions. When all covered venues are closed it counts down to the next opening. It names the venues when the countdown applies to a subset. Green indicates regular trading, yellow indicates extended trading, and red indicates a scheduled closure.
 - The popover shows which session the countdown refers to, the Eastern schedule date, and your current local time. It lists each venue's status, session times in Eastern, Pacific, and local time when different, and its next opening in local time.
 - **Regular only** shows regular trading in the status, countdown, and session tables. The app remembers your selection.
-- A short macOS sound plays when regular equity trading opens while the app is running. Simultaneous openings across venues play once.
+- A short macOS sound plays when regular equity trading opens while the app is running. Simultaneous openings across venues play once, even with the Options tab selected.
 
 ## Exchange schedules
 
@@ -23,6 +23,20 @@ A lightweight macOS menu bar app that shows scheduled equity trading on NYSE Tap
 Overnight trading at Nasdaq, NYSE Arca, and Cboe EDGX starts **Sunday, December 6, 2026 at 9:00 PM ET**. It opens Sunday through Thursday evenings when the next Eastern date is a trading day for that venue. The app still shows extended trading during Nasdaq's **3:55–4:00 AM ET** pause when Arca or EDGX is open.
 
 The offline calendars cover **NYSE Tape A and NYSE Arca 2025–2028**, **Nasdaq 2025–2027**, and **Cboe EDGX 2026–2027**. Each venue shows **Schedule unavailable** outside its own calendar range. Calendar updates ship with the app.
+
+## Cboe C1 options
+
+Open the popover, select **Options**, and choose **AAPL**, **SPY**, **SPX (AM-settled)**, or **SPXW (PM-settled)**. The tab shows the current session, the next scheduled opening, and the Eastern day's sessions in Eastern and local time. The menu bar continues to track equities with the Options tab open.
+
+| Product | Global (ET) | Regular (ET) | Curb (ET) |
+|---|---|---|---|
+| AAPL | 7:30–9:25 AM | 9:30 AM–4:00 PM | 4:00–4:15 PM |
+| SPY | 7:30–9:25 AM | 9:30 AM–4:15 PM | — |
+| SPX and SPXW | 8:15 PM the previous evening–9:25 AM | 9:30 AM–4:15 PM | 4:15–5:00 PM |
+
+Turn on **Apply expiration cutoff** and enter the contract's actual expiration date in Eastern time. On expiry, AAPL can trade through Curb and SPY through its regular close, both at 4:15 PM ET on standard days and 1:15 PM ET on early-close days. SPX ends at the prior C1 business day's close, ordinarily 5:00 PM ET. SPXW ends at 4:00 PM ET on expiration day, or 1:00 PM ET on an early-close day.
+
+The bundled C1 calendar covers **2026–2027**, including early closes and shortened index Global sessions on some U.S. holidays. AAPL and SPY extended hours start October 19, 2026. The app uses the published schedule and your supplied expiration date. Contract listings, broker availability, and live halts are outside its scope.
 
 ## Requirements
 

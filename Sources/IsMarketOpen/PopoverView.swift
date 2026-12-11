@@ -1,13 +1,60 @@
 import SwiftUI
 
 struct PopoverView: View {
+    private enum Tab { case equities, options }
+
+    private final class Selection: ObservableObject {
+        @Published var tab = Tab.equities
+        @Published var options = OptionsView.Selection()
+    }
+
     @EnvironmentObject var model: MarketStatusModel
+    @StateObject private var selection = Selection()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(formattedNow)
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
+            Picker("Market", selection: $selection.tab) {
+                Text("Equities").tag(Tab.equities)
+                Text("Options").tag(Tab.options)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 200)
+
+            switch selection.tab {
+            case .equities:
+                equitiesView
+            case .options:
+                OptionsView(selection: $selection.options, now: model.info.now, localTimezone: model.info.localTimezone)
+            }
+
+            Divider()
+            HStack {
+                if selection.tab == .equities {
+                    Picker("Trading sessions", selection: $model.regularOnly) {
+                        Text("All sessions").tag(false)
+                        Text("Regular only").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: 200)
+                }
+                Spacer()
+                Button("Quit IsMarketOpen") { NSApplication.shared.terminate(nil) }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+    }
+
+    private var equitiesView: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
                 Text(equityStatus)
                     .font(.system(size: 13, weight: .semibold))
@@ -31,25 +78,7 @@ struct PopoverView: View {
                     .frame(height: 420)
             }
             .frame(maxHeight: 420)
-
-            Divider()
-            HStack {
-                Picker("Trading sessions", selection: $model.regularOnly) {
-                    Text("All sessions").tag(false)
-                    Text("Regular only").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 200)
-                Spacer()
-                Button("Quit IsMarketOpen") { NSApplication.shared.terminate(nil) }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 16)
     }
 
     private var equityStatus: String {
