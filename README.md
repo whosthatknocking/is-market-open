@@ -26,7 +26,7 @@ The offline calendars cover **NYSE Tape A and NYSE Arca 2025–2028**, **Nasdaq 
 
 ## Cboe C1 options
 
-Open the popover, select **Options**, and choose **AAPL**, **SPY**, **SPX (AM-settled)**, or **SPXW (PM-settled)**. The tab shows the current session, the next scheduled opening, and the Eastern day's sessions in Eastern and local time. The menu bar continues to track equities with the Options tab open.
+Open the popover, select **Options**, and choose **AAPL**, **SPY**, **SPX (AM-settled)**, or **SPXW (PM-settled)**. The tab shows the current session, the next scheduled opening, and the Eastern day's sessions in Eastern and local time. The popover adjusts its height as the visible content changes. The menu bar continues to track equities with the Options tab open.
 
 | Product | Global (ET) | Regular (ET) | Curb (ET) |
 |---|---|---|---|

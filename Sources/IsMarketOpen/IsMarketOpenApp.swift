@@ -16,5 +16,6 @@ struct IsMarketOpenApp: App {
                 .accessibilityLabel(model.info.accessibilityLabel)
         }
         .menuBarExtraStyle(.window)
+        .windowResizability(.contentSize)
     }
 }

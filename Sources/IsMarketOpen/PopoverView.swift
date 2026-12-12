@@ -51,6 +51,8 @@ struct PopoverView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 16)
+        .frame(width: 420)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var equitiesView: some View {
